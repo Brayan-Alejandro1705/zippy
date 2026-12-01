@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import Icon from '../components/Icons';
 import { useToast } from '../context/ToastContext';
-import { ordenesService } from '../config/api';
+import { ordenesService, reglasService } from '../config/api';
+import CancelarPedido from '../components/admin/CancelarPedido';
 import { fechaHoraCorta, minutosDesde } from '../utils/fechas';
 import '../styles/Usuarios.css';
 
@@ -19,6 +20,9 @@ import '../styles/Usuarios.css';
 //    programadas— sino que los calcula cuando esta pantalla pregunta, cada 30
 //    segundos mientras esté abierta. Si nadie la tiene abierta, nadie se
 //    entera: por eso vale la pena dejarla abierta en el turno.
+// 4. Abiertos (dic 2026): todos los pedidos y mandados que siguen abiertos,
+//    sin importar cuántos días lleven, con botón para cancelarlos. Antes un
+//    pedido olvidado solo se podía cancelar a mano en la base de datos.
 // ============================================================================
 
 const fmt = n => `$${Number(n || 0).toLocaleString('es-CO')}`;
@@ -53,7 +57,12 @@ const MOTIVO_QUIETO = {
   sin_repartidor: { titulo: 'Listo para recoger y sin repartidor', a: 'Busca un repartidor', color: '#7c3aed' },
 };
 
-const TABS = ['validar', 'quietos', 'reportados'];
+const TABS = ['validar', 'quietos', 'abiertos', 'reportados'];
+
+const COLOR_ESTADO = {
+  pendiente: ['#fef3c7', '#92400e'], confirmada: ['#e0f2fe', '#075985'], en_preparacion: ['#e0f2fe', '#075985'],
+  lista_para_retirar: ['#ede9fe', '#5b21b6'], en_domicilio: ['#dcfce7', '#166534'], en_camino: ['#dcfce7', '#166534'],
+};
 
 // Avisa al menu del admin que cambio lo pendiente (para su contador)
 const avisarCambio = () => {
@@ -75,16 +84,20 @@ const ValidacionPage = () => {
   const [pendientes, setPendientes] = useState([]);
   const [reportados, setReportados] = useState([]);
   const [quietos, setQuietos] = useState({ total: 0, pedidos: [], umbrales: {} });
+  const [abiertos, setAbiertos] = useState([]);
+  const [cancelando, setCancelando] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(null);
 
   const cargar = useCallback(async () => {
     try {
-      const [p, r, q] = await Promise.all([
+      const [p, r, q, a] = await Promise.all([
         ordenesService.porValidar().then(x => x.data).catch(() => []),
         ordenesService.clientesReportados().then(x => x.data).catch(() => []),
         ordenesService.atascados().then(x => x.data).catch(() => ({ total: 0, pedidos: [], umbrales: {} })),
+        reglasService.abiertos().then(x => x.data?.pedidos).catch(() => null),
       ]);
+      if (a) setAbiertos(a);
       setPendientes(p || []);
       setReportados(r || []);
       setQuietos(q || { total: 0, pedidos: [], umbrales: {} });
@@ -144,6 +157,14 @@ const ValidacionPage = () => {
 
   const suspendidos = reportados.filter(c => c.estado === 'suspendido').length;
 
+  const alCancelar = (item) => {
+    setCancelando(null);
+    setAbiertos(prev => prev.filter(x => x.id !== item.id));
+    setQuietos(prev => ({ ...prev, pedidos: prev.pedidos.filter(x => x.id !== item.id), total: prev.pedidos.filter(x => x.id !== item.id).length }));
+    avisarCambio();
+    cargar();
+  };
+
   return (
     <Layout>
       <div className="us-page-header">
@@ -161,6 +182,10 @@ const ValidacionPage = () => {
         <button type="button" onClick={() => setTab('quietos')} className={`us-stat ${quietos.total > 0 ? 'us-stat--red' : ''}`} style={{ cursor: 'pointer', border: tab === 'quietos' ? '2px solid #FF7A00' : undefined, fontFamily: 'inherit' }}>
           <span className="us-stat-num">{quietos.total}</span>
           <span className="us-stat-label">Quietos</span>
+        </button>
+        <button type="button" onClick={() => setTab('abiertos')} className="us-stat" style={{ cursor: 'pointer', border: tab === 'abiertos' ? '2px solid #FF7A00' : undefined, fontFamily: 'inherit' }}>
+          <span className="us-stat-num">{abiertos.length}</span>
+          <span className="us-stat-label">Abiertos</span>
         </button>
         <button type="button" onClick={() => setTab('reportados')} className="us-stat" style={{ cursor: 'pointer', border: tab === 'reportados' ? '2px solid #FF7A00' : undefined, fontFamily: 'inherit' }}>
           <span className="us-stat-num">{suspendidos}</span>
@@ -275,10 +300,43 @@ const ValidacionPage = () => {
                       </a>
                     )}
                   </div>
+                  <button type="button" onClick={() => setCancelando({ tipo: 'pedido', id: o.id, corto: `#${o.corto}`, cliente: o.cliente, donde: o.negocio.nombre })}
+                    style={{ ...btn('#fee2e2', '#dc2626'), width: '100%', marginTop: 8 }}>
+                    <Icon name="equis" size={15} />Cancelar pedido
+                  </button>
                 </div>
               );
             })}
             <p style={{ ...muted, textAlign: 'center' }}>Esta lista se calcula cada 30 segundos mientras tengas esta pantalla abierta.</p>
+          </div>
+        )
+      ) : tab === 'abiertos' ? (
+        abiertos.length === 0 ? (
+          <div className="us-empty"><p>No hay pedidos ni mandados abiertos.</p></div>
+        ) : (
+          <div style={{ maxWidth: 640 }}>
+            {abiertos.map(o => {
+              const [fondo, color] = COLOR_ESTADO[o.estado] || ['#f1f5f9', '#334155'];
+              return (
+                <div key={o.tipo + o.id} style={card}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <strong>{o.corto}</strong>
+                    <span style={{ fontSize: 12, fontWeight: 800, padding: '4px 10px', borderRadius: 999, background: fondo, color }}>{o.estado_texto}</span>
+                  </div>
+                  <p style={{ margin: '8px 0 0', fontSize: 14 }}>
+                    <strong>{o.cliente?.nombre || 'Cliente'}</strong> · <span style={{ color: '#64748b' }}>{hace(o.fecha_creacion)}</span>
+                  </p>
+                  <p style={muted}>{o.donde}{o.total ? <> · <strong style={{ color: '#FF7A00' }}>{fmt(o.total)}</strong></> : null}</p>
+                  {o.detalle && <p style={muted}>{o.detalle}</p>}
+                  {o.direccion && <p style={muted}><Icon name="ubicacion" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />{o.direccion}</p>}
+                  {o.repartidor && <p style={muted}>Lo lleva: {o.repartidor.nombre}</p>}
+                  <button type="button" onClick={() => setCancelando(o)} style={{ ...btn('#fee2e2', '#dc2626'), width: '100%', marginTop: 12 }}>
+                    <Icon name="equis" size={15} />Cancelar {o.tipo === 'mandado' ? 'mandado' : 'pedido'}
+                  </button>
+                </div>
+              );
+            })}
+            <p style={{ ...muted, textAlign: 'center' }}>Aquí salen todos los que siguen abiertos, aunque lleven días.</p>
           </div>
         )
       ) : (
@@ -310,6 +368,7 @@ const ValidacionPage = () => {
           </div>
         )
       )}
+      <CancelarPedido item={cancelando} onCerrar={() => setCancelando(null)} onListo={alCancelar} />
     </Layout>
   );
 };

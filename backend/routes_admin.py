@@ -936,3 +936,148 @@ async def avisar_repartidores(current_user: Usuario = Depends(get_current_user),
                        mensaje=texto, relacionado_tabla="ordenes", relacionado_id=None)
     db.commit()
     return {"avisados": len(repartidores)}
+
+
+# ============================================================================
+# Pedidos abiertos: el súper admin los ve todos y los puede cancelar (dic 2026)
+#
+# Antes un pedido o mandado olvidado (de prueba, o que nadie tomó) solo se
+# podía cancelar a mano en la base de datos. Aquí salen todos los que siguen
+# abiertos, sin importar cuántos días lleven, con un botón para cancelarlos.
+# Cancelar no borra nada: el pedido queda como "cancelado" en el historial.
+# ============================================================================
+
+ESTADOS_ORDEN_ABIERTA = ["pendiente", "confirmada", "en_preparacion", "lista_para_retirar", "en_domicilio"]
+ESTADOS_MANDADO_ABIERTO = ["pendiente", "en_camino"]
+TEXTO_ESTADO = {
+    "pendiente": "Sin aceptar", "confirmada": "Confirmado", "en_preparacion": "Preparando",
+    "lista_para_retirar": "Listo, sin repartidor", "en_domicilio": "En camino", "en_camino": "En camino",
+}
+MOTIVOS_CANCELAR = {
+    "cliente": "El cliente pidió cancelarlo",
+    "prueba": "Era un pedido de prueba",
+    "sin_repartidor": "Ningún repartidor lo pudo tomar",
+    "negocio": "El negocio no lo pudo atender",
+    "otro": "Cancelado por soporte",
+}
+
+
+class CancelarAbierto(BaseModel):
+    motivo: str = "otro"
+
+
+def _minutos(desde) -> int:
+    return int((datetime.utcnow() - desde).total_seconds() // 60) if desde else 0
+
+
+def _quien(u) -> dict:
+    if not u:
+        return None
+    return {"nombre": f"{u.nombre or ''} {u.apellido or ''}".strip(), "telefono": u.telefono}
+
+
+@router.get("/abiertos/", summary="Pedidos y mandados que siguen abiertos")
+async def pedidos_abiertos(current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    _solo_admins(current_user)
+    salida = []
+    for o in db.query(Orden).filter(Orden.estado.in_(ESTADOS_ORDEN_ABIERTA)).all():
+        estado = getattr(o.estado, "value", o.estado)
+        items = list(o.items or [])
+        salida.append({
+            "id": str(o.id), "tipo": "pedido", "corto": "#" + str(o.id)[:8],
+            "estado": estado, "estado_texto": TEXTO_ESTADO.get(estado, estado),
+            "donde": o.negocio.nombre_negocio if o.negocio else "Negocio",
+            "detalle": ", ".join(f"{it.cantidad} {getattr(it.producto, 'nombre', 'producto')}" for it in items[:4]),
+            "total": float(o.total or 0), "direccion": o.direccion_entrega or "",
+            "cliente": _quien(o.cliente), "repartidor": _quien(o.domiciliario),
+            "fecha_creacion": o.fecha_creacion.isoformat() if o.fecha_creacion else None,
+            "minutos": _minutos(o.fecha_creacion),
+        })
+    for m in db.query(PedidoEspecial).filter(PedidoEspecial.estado.in_(ESTADOS_MANDADO_ABIERTO)).all():
+        cliente = db.query(Usuario).filter(Usuario.id == m.cliente_id).first()
+        rep = db.query(Usuario).filter(Usuario.id == m.domiciliario_id).first() if m.domiciliario_id else None
+        items = m.items or []
+        salida.append({
+            "id": str(m.id), "tipo": "mandado", "corto": "#PE" + str(m.id).replace("-", "")[-4:].upper(),
+            "estado": m.estado, "estado_texto": TEXTO_ESTADO.get(m.estado, m.estado),
+            "donde": "Mandado" + (f" · {m.origen}" if m.origen else ""),
+            "detalle": ", ".join(str(it.get("descripcion", "")) for it in items[:4] if isinstance(it, dict)),
+            "total": float(m.costo_servicio or 0), "direccion": m.barrio or m.direccion or "",
+            "cliente": _quien(cliente), "repartidor": _quien(rep),
+            "fecha_creacion": m.fecha_creacion.isoformat() if m.fecha_creacion else None,
+            "minutos": _minutos(m.fecha_creacion),
+        })
+    salida.sort(key=lambda x: -x["minutos"])
+    return {"total": len(salida), "pedidos": salida, "motivos": MOTIVOS_CANCELAR}
+
+
+@router.post("/abiertos/{tipo}/{item_id}/cancelar", summary="El súper admin cancela un pedido o mandado")
+async def cancelar_abierto(tipo: str, item_id: _uuid.UUID, datos: CancelarAbierto,
+                           current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    _solo_admins(current_user)
+    from push import notificar_usuario
+    motivo = MOTIVOS_CANCELAR.get(datos.motivo, MOTIVOS_CANCELAR["otro"])
+
+    if tipo == "mandado":
+        m = db.query(PedidoEspecial).filter(PedidoEspecial.id == item_id).first()
+        if not m:
+            raise HTTPException(status_code=404, detail="Mandado no encontrado")
+        if m.estado not in ESTADOS_MANDADO_ABIERTO:
+            raise HTTPException(status_code=400, detail="Este mandado ya se entregó o ya estaba cancelado")
+        m.estado = "cancelada"
+        corto = "#PE" + str(m.id).replace("-", "")[-4:].upper()
+        try:
+            cliente = db.query(Usuario).filter(Usuario.id == m.cliente_id).first()
+            notificar_usuario(db, cliente, "mandado_cancelado", "Mandado cancelado",
+                              f"Tu mandado {corto} fue cancelado por ZIPPYGO: {motivo.lower()}.",
+                              relacionado_tabla="pedidos_especiales", relacionado_id=m.id)
+            if m.domiciliario_id:
+                rep = db.query(Usuario).filter(Usuario.id == m.domiciliario_id).first()
+                notificar_usuario(db, rep, "mandado_cancelado", "Mandado cancelado",
+                                  f"El mandado {corto} fue cancelado por soporte. Ya no tienes que llevarlo.",
+                                  relacionado_tabla="pedidos_especiales", relacionado_id=m.id)
+        except Exception as e:
+            print(f"[abiertos] no se pudo avisar: {e}")
+    elif tipo == "pedido":
+        o = db.query(Orden).filter(Orden.id == item_id).first()
+        if not o:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        anterior = getattr(o.estado, "value", o.estado)
+        if anterior not in ESTADOS_ORDEN_ABIERTA:
+            raise HTTPException(status_code=400, detail="Este pedido ya se entregó o ya estaba cancelado")
+        # Se devuelve el stock que se descontó al crear el pedido
+        for it in o.items or []:
+            if it.producto:
+                it.producto.stock = (it.producto.stock or 0) + (it.cantidad or 0)
+        o.estado = "cancelada"
+        o.fecha_ultima_actualizacion = datetime.utcnow()
+        try:
+            from routes_invitaciones import devolver_domicilio_gratis
+            devolver_domicilio_gratis(db, o)
+        except Exception as e:
+            print(f"[abiertos] no se pudo devolver el domicilio gratis: {e}")
+        db.add(SeguimientoOrden(orden_id=o.id, estado_anterior=anterior, estado_nuevo="cancelada",
+                                descripcion=f"Cancelado por soporte: {motivo}", fecha_creacion=datetime.utcnow()))
+        corto = "#" + str(o.id)[:8]
+        nombre = o.negocio.nombre_negocio if o.negocio else "el negocio"
+        try:
+            notificar_usuario(db, o.cliente, "pedido_cancelado", "Pedido cancelado",
+                              f"Tu pedido {corto} de {nombre} fue cancelado por ZIPPYGO: {motivo.lower()}.",
+                              relacionado_tabla="ordenes", relacionado_id=o.id)
+            if o.negocio and o.negocio.vendedor:
+                notificar_usuario(db, o.negocio.vendedor, "pedido_cancelado", "Pedido cancelado",
+                                  f"El pedido {corto} fue cancelado por soporte. No tienes que prepararlo.",
+                                  relacionado_tabla="ordenes", relacionado_id=o.id)
+            if o.domiciliario:
+                notificar_usuario(db, o.domiciliario, "pedido_cancelado", "Pedido cancelado",
+                                  f"El pedido {corto} de {nombre} fue cancelado por soporte. Ya no tienes que llevarlo.",
+                                  relacionado_tabla="ordenes", relacionado_id=o.id)
+        except Exception as e:
+            print(f"[abiertos] no se pudo avisar: {e}")
+    else:
+        raise HTTPException(status_code=400, detail="Tipo no válido")
+
+    registrar_log(db, usuario_id=current_user.id, accion="Cancelar pedido", tabla_afectada="pedidos_especiales" if tipo == "mandado" else "ordenes",
+                  registro_id=item_id, detalle=f"{corto}: {motivo}")
+    db.commit()
+    return {"ok": True}

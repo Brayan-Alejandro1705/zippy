@@ -272,6 +272,9 @@ export const reglasService = {
   cambiar:   (datos) => api.put('/admin/reglas/', datos),
   esperando: () => api.get('/admin/esperando-repartidor/'),
   avisarRepartidores: () => api.post('/admin/esperando-repartidor/avisar'),
+  // Dic 2026: todos los pedidos y mandados abiertos, y cancelarlos desde el panel
+  abiertos:  () => api.get('/admin/abiertos/'),
+  cancelarAbierto: (tipo, id, motivo) => api.post(`/admin/abiertos/${tipo}/${id}/cancelar`, { motivo }),
 };
 
 export const avisosService = {
