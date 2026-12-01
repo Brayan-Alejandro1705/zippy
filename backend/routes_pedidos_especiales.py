@@ -17,6 +17,7 @@ from config import get_db
 from models import Usuario, PedidoEspecial, EstadoUsuario, ConfiguracionSistema, MensajeMandado
 from routes_auth import get_current_user
 from push import notificar_usuario, notificar_usuarios
+import llamadas
 from routes_viajes import tiene_aventon_en_curso
 
 
@@ -175,6 +176,7 @@ async def crear_pedido_especial(
             mensaje=f"Un cliente pide {detalle}{donde} para {pedido.barrio or pedido.direccion}",
             relacionado_tabla="pedidos_especiales",
             relacionado_id=pedido.id,
+            llamada=llamadas.mandado_para_repartidor(pedido),
         )
         # notificar_usuarios solo hace db.add(); sin este commit la fila del
         # historial se descarta al cerrar la sesion y el aviso solo existia

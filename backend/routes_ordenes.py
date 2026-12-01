@@ -22,6 +22,7 @@ from models import (
 from schemas import OrdenCreate, OrdenUpdate, OrdenResponse, ConfirmarRecogidaRequest
 from routes_auth import get_current_user
 from push import notificar_usuario, notificar_usuarios
+import llamadas
 from restricciones import es_alcohol, es_tabaco, MENSAJE_EDAD, MENSAJE_TABACO
 import pago_qr
 from routes_adicionales import precio_de_adicionales
@@ -326,6 +327,7 @@ async def crear_orden(
             mensaje=f"Pedido nuevo en {negocio.nombre_negocio} por ${total:,.0f}",
             relacionado_tabla="ordenes",
             relacionado_id=nueva_orden.id,
+            llamada=llamadas.orden_para_negocio(nueva_orden),
         )
 
     db.commit()
@@ -660,6 +662,7 @@ async def actualizar_orden(
                 mensaje=f"Hay un pedido listo para recoger en {orden.negocio.nombre_negocio}" if orden.negocio else "Hay un pedido nuevo listo para recoger",
                 relacionado_tabla="ordenes",
                 relacionado_id=orden.id,
+                llamada=llamadas.orden_para_repartidor(orden),
             )
 
         # Avisar al cliente segun el nuevo estado del pedido
@@ -1299,7 +1302,8 @@ async def validar_orden(
         if orden.negocio and orden.negocio.vendedor:
             notificar_usuario(db, orden.negocio.vendedor, tipo="pedido_nuevo", titulo="Nuevo pedido",
                               mensaje=f"Pedido nuevo en {nombre_negocio} por ${float(orden.total):,.0f}",
-                              relacionado_tabla="ordenes", relacionado_id=orden.id)
+                              relacionado_tabla="ordenes", relacionado_id=orden.id,
+                              llamada=llamadas.orden_para_negocio(orden))
         if orden.cliente:
             notificar_usuario(db, orden.cliente, tipo="pedido_validado", titulo="Pedido confirmado",
                               mensaje=f"Confirmamos tu pedido. {nombre_negocio} ya lo puede preparar.",

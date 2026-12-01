@@ -76,6 +76,7 @@ class UsuarioUpdate(BaseModel):
     vehiculo: Optional[str] = None
     placa: Optional[str] = None
     fcm_token: Optional[str] = None
+    push_llamada: Optional[bool] = None
 
     @validator('telefono')
     def validate_telefono_formato(cls, v):

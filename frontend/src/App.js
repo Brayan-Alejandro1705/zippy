@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
+import LlamadaEntrante from './components/LlamadaEntrante';
 import { ThemeProvider } from './context/ThemeContext';
 import { CartProvider } from './context/CartContext';
 import UserHomePage from './pages/user/UserHomePage';
@@ -128,6 +129,7 @@ const App = () => (
       <CartProvider>
       <BrowserRouter>
         <BackButtonHandler />
+        <LlamadaEntrante />
         <Routes>
           <Route path="/bienvenida" element={<PublicOnlyRoute><BienvenidaPage /></PublicOnlyRoute>} />
           <Route path="/login"    element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />

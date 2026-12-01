@@ -8,6 +8,7 @@ import {
   olvidarCuenta,
   rutaPorTipo,
 } from './cuentas';
+import { mostrarLlamada, androidConLlamada } from './llamada';
 
 let yaRegistrado = false;
 
@@ -65,8 +66,11 @@ const comoCuenta = async (cuenta, ruta, metodo, cuerpo) => {
   }
 };
 
+// push_llamada: este celular tiene la app de Android que dibuja sola el aviso
+// tipo llamada. Se manda siempre (true o false) para que, si la persona vuelve
+// a una version vieja, el servidor deje de mandarle avisos "solo datos".
 const ponerTokenEnCuenta = (cuenta, fcmToken) =>
-  comoCuenta(cuenta, '/usuarios/me/', 'PUT', { fcm_token: fcmToken });
+  comoCuenta(cuenta, '/usuarios/me/', 'PUT', { fcm_token: fcmToken, push_llamada: androidConLlamada() });
 
 // Borra el token solo si en el servidor sigue siendo el de ESTE celular: si
 // la cuenta ya entro desde otro telefono, ese otro sigue recibiendo.
@@ -110,6 +114,10 @@ const repartirToque = (datos) => {
     }
     // Si esa cuenta ya no esta guardada aqui, se atiende con la actual.
   }
+
+  // Dic 2026: pedido nuevo, pedido para llevar, mandado o aventon: se abre la
+  // pantalla tipo llamada (sin timbre: ya sono el aviso).
+  if (mostrarLlamada(datos)) { pendiente = null; return; }
 
   const reclamado = suscriptores.some((fn) => {
     try {
@@ -155,7 +163,7 @@ const guardarToken = async (token) => {
 
   const actual = usuarioActualId();
   try {
-    await usuariosService.actualizarPerfil({ fcm_token: token });
+    await usuariosService.actualizarPerfil({ fcm_token: token, push_llamada: androidConLlamada() });
     if (actual) marcarCuenta(actual, true);
   } catch (e) {
     console.warn('No se pudo guardar el token de push:', e);
@@ -254,6 +262,9 @@ export const registrarPush = async () => {
       try {
         window.dispatchEvent(new CustomEvent('zippy-aviso', { detail: aviso.data || {} }));
       } catch (e) { /* navegador viejo: no pasa nada, se enteran en su revision */ }
+      // Aviso tipo llamada con la app abierta: pantalla grande con timbre, en
+      // vez de la notificacion de arriba
+      if (mostrarLlamada(aviso.data, { sonar: true })) return;
       if (window.Capacitor?.getPlatform?.() !== 'android') return;
       try {
         await LocalNotifications.schedule({

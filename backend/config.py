@@ -250,6 +250,8 @@ def init_db():
                 "ALTER TABLE negocios ADD COLUMN IF NOT EXISTS cerrado_hasta DATE",
                 "ALTER TABLE productos ADD COLUMN IF NOT EXISTS opciones JSON",
                 "ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS domicilio_gratis BOOLEAN DEFAULT FALSE",
+                # Dic 2026: aviso tipo llamada en la app nueva de Android
+                "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS push_llamada BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS domicilio_regalo NUMERIC(10,2)",
             ):
                 conn.execute(text(sql))

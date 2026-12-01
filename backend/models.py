@@ -122,6 +122,11 @@ class Usuario(Base):
 
     # Token de FCM para notificaciones push (se sobreescribe con el último dispositivo que inició sesión)
     fcm_token = Column(String(255))
+    # Dic 2026: el celular tiene la app nueva de Android que dibuja sola el
+    # aviso tipo llamada (timbre que se repite y botones). Solo a esos se les
+    # manda el aviso "solo datos"; los demas lo reciben como siempre. Lo
+    # manda la app junto con el fcm_token cada vez que abre (ver push.js).
+    push_llamada = Column(Boolean, default=False)
     # Nov 2026: avisos de novedades y promociones (ver routes_avisos.py).
     # None = todavia no se le ha preguntado; Apple exige permiso explicito.
     acepta_novedades = Column(Boolean)

@@ -73,31 +73,58 @@ def _get_firebase_app():
 TOKEN_INVALIDO = "token_invalido"
 
 
-def _enviar_fcm(token: str, titulo: str, cuerpo: str, data: dict = None):
+# Dic 2026: avisos tipo llamada. El timbre propio dura ~27 s en iPhone (Apple
+# no deja mas de 30) y en Android se repite solo hasta que lo toquen; pasado
+# este tiempo el pedido ya se lo ofrecio a otros, asi que el aviso caduca.
+SONIDO_IOS_LLAMADA = "timbre.caf"
+SEGUNDOS_LLAMADA = 60
+
+
+def _enviar_fcm(token: str, titulo: str, cuerpo: str, data: dict = None,
+                llamada: bool = False, solo_datos: bool = False):
     """Manda un push a un solo token. Devuelve True, False o TOKEN_INVALIDO;
-    nunca lanza excepción."""
+    nunca lanza excepción.
+
+    llamada: el aviso suena con el timbre de ZIPPYGO en iPhone.
+    solo_datos: sin bloque `notification`; lo dibuja la app nueva de Android
+    (LlamadaService.java) con timbre que se repite y botones. Solo se usa con
+    quien tiene push_llamada, porque una app vieja no mostraria nada.
+    """
     app = _get_firebase_app()
     if not app or not token:
         return False
 
+    datos = {k: str(v) for k, v in (data or {}).items()}
     try:
-        mensaje = messaging.Message(
-            token=token,
-            notification=messaging.Notification(title=titulo, body=cuerpo),
-            data={k: str(v) for k, v in (data or {}).items()},
-            android=messaging.AndroidConfig(
-                priority="high",
-                notification=messaging.AndroidNotification(sound="default"),
-            ),
-            # iPhone: sin este bloque la notificacion llega muda y sin
-            # prioridad alta, que es lo que la hace sonar de una.
-            apns=messaging.APNSConfig(
-                headers={"apns-priority": "10"},
-                payload=messaging.APNSPayload(
-                    aps=messaging.Aps(sound="default"),
+        if solo_datos:
+            datos.setdefault("ll_aviso_titulo", titulo or "")
+            datos.setdefault("ll_aviso_cuerpo", cuerpo or "")
+            mensaje = messaging.Message(
+                token=token,
+                data=datos,
+                android=messaging.AndroidConfig(priority="high", ttl=SEGUNDOS_LLAMADA),
+            )
+        else:
+            mensaje = messaging.Message(
+                token=token,
+                notification=messaging.Notification(title=titulo, body=cuerpo),
+                data=datos,
+                android=messaging.AndroidConfig(
+                    priority="high",
+                    ttl=SEGUNDOS_LLAMADA if llamada else None,
+                    notification=messaging.AndroidNotification(sound="default"),
                 ),
-            ),
-        )
+                # iPhone: sin este bloque la notificacion llega muda y sin
+                # prioridad alta, que es lo que la hace sonar de una. Si el
+                # iPhone todavia no tiene el timbre (version vieja de la app),
+                # suena el sonido normal.
+                apns=messaging.APNSConfig(
+                    headers={"apns-priority": "10"},
+                    payload=messaging.APNSPayload(
+                        aps=messaging.Aps(sound=SONIDO_IOS_LLAMADA if llamada else "default"),
+                    ),
+                ),
+            )
         messaging.send(mensaje, app=app)
         return True
     except messaging.UnregisteredError:
@@ -118,6 +145,7 @@ def notificar_usuario(
     relacionado_id=None,
     _enviados: set = None,
     guardar: bool = True,
+    llamada: dict = None,
 ) -> None:
     """
     Registra la notificación en la base de datos (historial dentro de la app)
@@ -125,6 +153,9 @@ def notificar_usuario(
     dispositivo. No confirma la transacción (db.commit()) — queda a cargo de
     quien llama, para que la notificación se guarde junto con el resto de
     cambios de la misma operación.
+
+    llamada: datos de la pantalla tipo llamada (ver llamadas.py). Con eso el
+    aviso suena con el timbre de ZIPPYGO y al tocarlo abre esa pantalla.
     """
     if usuario is None:
         return
@@ -175,11 +206,14 @@ def notificar_usuario(
         mensaje,
         # usuario_id le dice a la app a que cuenta cambiarse al tocar el aviso
         data={
+            **(llamada or {}),
             "tipo": tipo,
             "relacionado_id": str(relacionado_id or ""),
             "usuario_id": str(usuario.id),
             "rol": rol,
         },
+        llamada=bool(llamada),
+        solo_datos=bool(llamada) and bool(getattr(usuario, "push_llamada", False)),
     )
 
     # Oct 2026: si el celular ya no existe, se le quita el token a todas las
@@ -203,9 +237,10 @@ def notificar_usuarios(
     relacionado_tabla: str = None,
     relacionado_id=None,
     guardar: bool = True,
+    llamada: dict = None,
 ) -> None:
     """Igual que notificar_usuario pero para una lista (ej: todos los domiciliarios disponibles)."""
     enviados = set()
     for usuario in usuarios:
         notificar_usuario(db, usuario, tipo, titulo, mensaje, relacionado_tabla, relacionado_id,
-                          _enviados=enviados, guardar=guardar)
+                          _enviados=enviados, guardar=guardar, llamada=llamada)

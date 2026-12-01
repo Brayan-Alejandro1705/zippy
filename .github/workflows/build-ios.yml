@@ -138,6 +138,11 @@ jobs:
           echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > App/GoogleService-Info.plist
           plutil -lint App/GoogleService-Info.plist
 
+          # Dic 2026: timbre de los avisos tipo llamada (pedido nuevo, pedido
+          # para llevar, aventon). El servidor pide sound "timbre.caf"; tiene
+          # que ir dentro del .ipa y durar menos de 30 s (Apple).
+          cp ../../resources/timbre.caf App/timbre.caf
+
           # "Continuar con Google" en iPhone: Google devuelve a la app por una
           # direccion propia (REVERSED_CLIENT_ID). Si el plist no la trae es
           # porque en Firebase no se ha activado Google: se avisa y se sigue.
@@ -205,6 +210,12 @@ jobs:
             ref = grupo.new_file(File.expand_path('App/GoogleService-Info.plist'))
             destino.add_resources([ref])
             puts 'GoogleService-Info.plist agregado al proyecto'
+          end
+
+          unless grupo.files.any? { |f| f.display_name == 'timbre.caf' }
+            ref = grupo.new_file(File.expand_path('App/timbre.caf'))
+            destino.add_resources([ref])
+            puts 'timbre.caf agregado al proyecto'
           end
 
           destino.build_configurations.each do |c|

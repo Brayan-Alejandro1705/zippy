@@ -28,6 +28,13 @@ const config: CapacitorConfig = {
   appId: 'com.zippygo.app',
   appName: 'ZIPPYGO',
   webDir: 'build',
+  // Dic 2026: marca de que esta version de Android dibuja sola el aviso tipo
+  // llamada (LlamadaService.java). La web la lee (utils/llamada.js) y le dice
+  // al servidor que a este celular ya le puede mandar avisos "solo datos".
+  // Las versiones viejas no la tienen y siguen recibiendo el aviso normal.
+  android: {
+    appendUserAgent: 'ZippyLlamada/1',
+  },
   plugins: {
     // Como se muestra una notificacion que llega con la app abierta en iPhone.
     // En Android el sistema no la muestra solo: ahi la dibujamos nosotros con

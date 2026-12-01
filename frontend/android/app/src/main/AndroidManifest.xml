@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -19,6 +20,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Dic 2026: avisos tipo llamada. LlamadaService reemplaza al servicio
+             del plugin de Firebase (hereda de el, asi que lo demas no cambia)
+             y dibuja el aviso con timbre y botones (ver Llamada.java). -->
+        <service
+            android:name="io.capawesome.capacitorjs.plugins.firebase.messaging.MessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".LlamadaService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Boton "Ver despues" / "Ahora no" del aviso tipo llamada -->
+        <receiver
+            android:name=".LlamadaReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -43,4 +62,10 @@
 
     <!-- Notificaciones (Android 13+); @capacitor/local-notifications ya la aporta, se declara explícita para claridad -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Aviso tipo llamada: abrir la pantalla con el celular bloqueado (Android
+         13 o anterior; en 14+ Google no la da a apps de pedidos y sale el aviso
+         grande con botones) y vibrar -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

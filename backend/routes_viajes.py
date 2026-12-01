@@ -35,6 +35,7 @@ from storage_supabase import subir_privado, url_firmada, SupabaseStorageError
 from rate_limit import limiter
 import imagenes
 from push import notificar_usuario, notificar_usuarios
+import llamadas
 from calculos import distancia_km
 from logs_utils import registrar_log
 
@@ -500,6 +501,7 @@ async def pedir_viaje(
             relacionado_tabla="viajes_moto",
             relacionado_id=viaje.id,
             guardar=False,
+            llamada=llamadas.viaje_para_conductor(viaje, current_user.nombre),
         )
     except Exception as e:
         print(f"[viajes] no se pudo avisar a los conductores: {e}")
@@ -853,6 +855,8 @@ async def soltar(
                 tipo="viaje_nuevo", titulo=f"Viaje nuevo en {NOMBRE[_tipo_de(v.tipo_vehiculo)]}",
                 mensaje=f"De {v.origen[:60]} a {v.destino[:60]}",
                 relacionado_tabla="viajes_moto", relacionado_id=v.id, guardar=False,
+                llamada=llamadas.viaje_para_conductor(
+                    v, getattr(db.query(Usuario).filter(Usuario.id == v.pasajero_id).first(), "nombre", None)),
             )
         except Exception as e:
             print(f"[viajes] no se pudo volver a avisar: {e}")
