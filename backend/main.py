@@ -270,6 +270,7 @@ from routes_viajes import router as viajes_router
 from routes_adicionales import router as adicionales_router
 from routes_avisos import router as avisos_router
 from routes_invitaciones import router as invitaciones_router
+from routes_cupones import router as cupones_router
 
 app.include_router(auth_router)
 app.include_router(usuarios_router)
@@ -289,6 +290,8 @@ app.include_router(viajes_router)
 app.include_router(adicionales_router)
 app.include_router(avisos_router)
 app.include_router(invitaciones_router)
+# Dic 2026: cupones de domicilio gratis y aventón gratis
+app.include_router(cupones_router)
 # ============================================================================
 # MAIN - Ejecutar servidor
 # ============================================================================

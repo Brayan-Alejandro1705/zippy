@@ -134,7 +134,10 @@ const ConductorPage = () => {
 
   const avanzar = (v) => {
     const paso = PASO[v.estado];
-    hacer(() => viajesService[paso.accion](v.id), v.estado === 'en_viaje' ? `Viaje terminado. Cobra ${plata(v.precio)}.` : null);
+    const cobra = v.cupon?.paga_pasajero != null ? v.cupon.paga_pasajero : v.precio;
+    hacer(() => viajesService[paso.accion](v.id), v.estado === 'en_viaje'
+      ? (v.cupon ? `Viaje terminado. Cobra ${plata(cobra)}; ZIPPYGO te paga ${plata(v.cupon.paga_zippygo)}.` : `Viaje terminado. Cobra ${plata(v.precio)}.`)
+      : null);
   };
 
   const soltar = (v, motivo) => {
@@ -279,7 +282,11 @@ const ConductorPage = () => {
               <div className={cx(tarjeta, 'mb-3 overflow-hidden')}>
                 <div className={cx('px-4 py-3 text-white', v.estado === 'en_viaje' ? 'bg-emerald-600' : 'bg-zippy')}>
                   <b className="block text-[15px]">{PASO[v.estado].titulo}</b>
-                  <span className="text-[12.5px] text-white/90">{v.corto} · Cobras {plata(v.precio)} al llegar</span>
+                  <span className="text-[12.5px] text-white/90">
+                    {v.cupon?.paga_pasajero != null
+                      ? `${v.corto} · Cobras ${plata(v.cupon.paga_pasajero)} al llegar · ZIPPYGO te paga ${plata(v.cupon.paga_zippygo)}`
+                      : `${v.corto} · Cobras ${plata(v.precio)} al llegar`}
+                  </span>
                 </div>
                 <div className="p-4">
                   <div className="mb-3 flex items-center justify-between gap-2">
@@ -331,6 +338,16 @@ const ConductorPage = () => {
                     <Punto titulo="Recoger" texto={d.origen} nota={[d.pasajero?.nombre, d.referencia].filter(Boolean).join(' · ')} color="bg-emerald-500" />
                     <Punto titulo="Llevar a" texto={d.destino} color="bg-zippy" />
 
+                    {/* Dic 2026: aventón con cupón (lo paga ZIPPYGO hasta el tope) */}
+                    {d.cupon && (
+                      <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2.5 dark:bg-emerald-500/10">
+                        <b className="block text-[13.5px] text-emerald-700 dark:text-emerald-300">Viaje con cupón</b>
+                        <span className="text-[12.5px] text-slate-600 dark:text-slate-300">
+                          ZIPPYGO te paga hasta <b>{plata(d.cupon.tope)}</b>. Si cobras más, la diferencia te la paga {d.pasajero?.nombre?.split(' ')[0] || 'el pasajero'}.
+                        </span>
+                      </div>
+                    )}
+
                     <span className="mb-1.5 mt-3 block text-[12px] font-extrabold text-slate-600 dark:text-slate-300">¿Cuánto cobras?</span>
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {PRECIOS_RAPIDOS[esCarro ? 'carro' : 'moto'].map(p => (
@@ -352,6 +369,12 @@ const ConductorPage = () => {
                       placeholder="Otro valor"
                       className="box-border w-full rounded-xl border-[1.5px] border-solid border-slate-200 bg-white py-2.5 pr-3 font-[inherit] text-[14px] text-slate-800 outline-none focus:border-zippy dark:border-noche-borde dark:bg-noche-alt dark:text-slate-100"
                     />
+                    {d.cupon && Number(precios[d.id]) > 0 && (
+                      <p className="m-0 mt-2 text-[12.5px] text-slate-600 dark:text-slate-300">
+                        Recibes: <b>{plata(Math.min(Number(precios[d.id]), d.cupon.tope))} de ZIPPYGO</b>
+                        {Number(precios[d.id]) > d.cupon.tope ? <> + <b>{plata(Number(precios[d.id]) - d.cupon.tope)} en efectivo</b></> : ''}
+                      </p>
+                    )}
                     <button type="button" className={cx(btnPrincipal, 'mt-3')} disabled={ocupado || !precios[d.id]} onClick={() => aceptar(d)}>
                       {precios[d.id] ? `Aceptar por ${plata(precios[d.id])}` : 'Elige el precio para aceptar'}
                     </button>

@@ -29,6 +29,7 @@ from routes_adicionales import precio_de_adicionales
 import opciones_producto
 from routes_viajes import tiene_aventon_en_curso
 from routes_invitaciones import aplicar_domicilio_gratis, devolver_domicilio_gratis, premiar_si_toca
+import cupones
 
 router = APIRouter(prefix="/api/v1/ordenes", tags=["Órdenes"])
 
@@ -222,6 +223,19 @@ async def crear_orden(
         domicilio_regalo = costo_domicilio
         total = total - costo_domicilio
         costo_domicilio = Decimal(0)
+
+    # Dic 2026: cupón de domicilio gratis. Lo paga ZIPPYGO: el repartidor
+    # gana igual (domicilio_regalo) y el negocio no pierde nada.
+    cupon = None
+    if orden.cupon and (orden.cupon or "").strip():
+        if domicilio_regalo is not None:
+            raise HTTPException(status_code=400, detail="Este pedido ya tiene domicilio gratis. Quita el cupón.")
+        if not costo_domicilio or Decimal(str(costo_domicilio)) <= 0:
+            raise HTTPException(status_code=400, detail="Este pedido no tiene domicilio que descontar")
+        cupon = cupones.buscar(db, orden.cupon, "domicilio", current_user, subtotal=subtotal, bloquear=True)
+        domicilio_regalo = costo_domicilio
+        total = total - costo_domicilio
+        costo_domicilio = Decimal(0)
     
     # Crear orden
     nueva_orden = Orden(
@@ -235,6 +249,7 @@ async def crear_orden(
         total=total,
         domicilio_gratis=domicilio_regalo is not None,
         domicilio_regalo=domicilio_regalo,
+        cupon_id=cupon.id if cupon else None,
         metodo_pago=orden.metodo_pago,
         estado_pago="pendiente",
         direccion_entrega=orden.direccion_entrega,
@@ -248,6 +263,8 @@ async def crear_orden(
     
     db.add(nueva_orden)
     db.flush()  # Para obtener el ID
+    if cupon:
+        cupones.reservar(db, cupon, current_user, orden_id=nueva_orden.id, valor=domicilio_regalo)
 
     # Codigo corto que el repartidor le muestra al vendedor al recoger el pedido
     nueva_orden.codigo_recogida = f"ZP-{secrets.randbelow(10000):04d}"
@@ -635,6 +652,7 @@ async def actualizar_orden(
         # devolver el domicilio gratis si el pedido se cancela
         if orden_actualizada.estado == "entregada":
             premiar_si_toca(db, orden)
+            cupones.marcar_usado_orden(db, orden)
         if orden_actualizada.estado in ("cancelada", "rechazada"):
             devolver_domicilio_gratis(db, orden)
         
@@ -1347,6 +1365,7 @@ async def reportar_cliente(
 
     estado_anterior = orden.estado
     orden.estado = "cancelada"
+    cupones.anular(db, orden_id=orden.id)
     orden.reporte_motivo = datos.motivo
     orden.fecha_reporte = datetime.utcnow()
     orden.fecha_ultima_actualizacion = datetime.utcnow()

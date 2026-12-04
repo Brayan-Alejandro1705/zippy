@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import UserLayout from '../../components/UserLayout';
 import SelectorUbicacion from '../../components/SelectorUbicacion';
 import ZLoader from '../../components/ZLoader';
+import CuponCaja from '../../components/CuponCaja';
 import Icon from '../../components/Icons';
 import { useToast } from '../../context/ToastContext';
 import { viajesService } from '../../config/api';
@@ -76,6 +77,8 @@ const MotoPage = () => {
   const [puntoOrigen, setPuntoOrigen] = useState(null);
   const [puntoDestino, setPuntoDestino] = useState(null);
   const [mapaDestino, setMapaDestino] = useState(false);
+  // Dic 2026: cupón de aventón gratis (ZIPPYGO paga hasta un tope)
+  const [cupon, setCupon] = useState(null);
   const [condiciones, setCondiciones] = useState(() => {
     try { return localStorage.getItem(CLAVE_CONDICIONES) === '1'; } catch { return false; }
   });
@@ -130,8 +133,10 @@ const MotoPage = () => {
         referencia: form.referencia,
         telefono: form.telefono,
         acepta_condiciones: true,
+        cupon: cupon?.codigo || undefined,
       });
       try { localStorage.setItem(CLAVE_CONDICIONES, '1'); } catch { /* sin almacenamiento */ }
+      setCupon(null);
       setViaje(data);
     } catch (e) {
       addToast(e?.response?.data?.detail || 'No se pudo pedir el viaje', 'error');
@@ -202,6 +207,11 @@ const MotoPage = () => {
           <p className="m-0 mt-1 text-[13px] text-slate-500">
             {min < 1 ? 'Les avisamos a los conductores en línea.' : `Llevamos ${min} min buscando.`} Si en 10 minutos nadie lo toma, se cancela solo.
           </p>
+          {viaje.cupon && (
+            <p className="m-0 mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-[13px] font-bold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+              Con tu cupón, ZIPPYGO paga hasta {plata(viaje.cupon.tope)} del viaje
+            </p>
+          )}
           <Ruta viaje={viaje} />
           <button type="button" onClick={cancelar} className="mt-4 cursor-pointer border-0 bg-transparent font-[inherit] text-[14px] font-extrabold text-red-600">Cancelar viaje</button>
         </div>
@@ -244,10 +254,21 @@ const MotoPage = () => {
               {/* En Colombia la placa particular es amarilla y la de servicio público (taxi, con número de móvil) es blanca */}
               <b className={cx('rounded-md border-2 border-solid border-slate-800 px-2.5 py-0.5 font-mono text-[17px] tracking-[2px] text-slate-900', c.numero_interno ? 'bg-white' : 'bg-amber-300')}>{c.placa || '---'}</b>
             </div>
-            <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-orange-50 px-3.5 py-2.5 dark:bg-zippy/10">
-              <span className="text-[12.5px] text-slate-600 dark:text-slate-300">Precio del viaje<br /><small className="text-[11.5px] text-slate-500">Se lo pagas directo al conductor</small></span>
-              <b className="text-[20px] font-black text-zippy">{plata(viaje.precio)}</b>
-            </div>
+            {viaje.cupon?.paga_pasajero != null ? (
+              <div className="mt-2 rounded-xl bg-orange-50 px-3.5 py-2.5 text-[13px] dark:bg-zippy/10">
+                <div className="flex justify-between py-0.5 text-slate-600 dark:text-slate-300"><span>Precio del viaje</span><b>{plata(viaje.precio)}</b></div>
+                <div className="flex justify-between py-0.5 font-bold text-emerald-600 dark:text-emerald-400"><span>Paga ZIPPYGO con tu cupón</span><span>−{plata(viaje.cupon.paga_zippygo)}</span></div>
+                <div className="mt-1 flex items-center justify-between border-0 border-t border-solid border-orange-200 pt-1.5 dark:border-zippy/20">
+                  <span className="text-slate-700 dark:text-slate-200"><b>Le pagas al conductor</b></span>
+                  <b className="text-[20px] font-black text-zippy">{plata(viaje.cupon.paga_pasajero)}</b>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-orange-50 px-3.5 py-2.5 dark:bg-zippy/10">
+                <span className="text-[12.5px] text-slate-600 dark:text-slate-300">Precio del viaje<br /><small className="text-[11.5px] text-slate-500">Se lo pagas directo al conductor</small></span>
+                <b className="text-[20px] font-black text-zippy">{plata(viaje.precio)}</b>
+              </div>
+            )}
 
             <div className="mt-3 flex gap-2">
               <a className={btnLinea} href={`tel:${c.telefono}`}><Icon name="telefono" size={17} />Llamar</a>
@@ -356,6 +377,10 @@ const MotoPage = () => {
           <input id="telefono" name="telefono" className={campo} value={form.telefono} onChange={cambiar} inputMode="tel" maxLength={15} />
         </div>
 
+
+        {hayCuenta() && (
+          <CuponCaja className={cx(tarjeta, 'mb-3 p-4')} tipo="aventon" cupon={cupon} onCambio={setCupon} />
+        )}
 
         {!yaAcepto.current && (
           <label className="mb-3 flex cursor-pointer gap-2.5 rounded-2xl bg-slate-100 px-3.5 py-3 text-[12.5px] leading-snug text-slate-600 dark:bg-noche-alt dark:text-slate-300">

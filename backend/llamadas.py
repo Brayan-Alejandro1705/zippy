@@ -144,6 +144,8 @@ def viaje_para_conductor(viaje, nombre_pasajero: str = None) -> dict:
         ]
         if viaje.distancia_km:
             filas.append(["Viaje", f"{float(viaje.distancia_km):.1f} km"])
+        if getattr(viaje, "cupon_tope", None):
+            filas.append(["Cupón", f"ZIPPYGO paga hasta {_plata(viaje.cupon_tope)}"])
         return _armar(
             "persona", "Alguien pide un aventón", nombre_pasajero or "Pasajero",
             filas, "", "Tú pones el precio", "Ver y aceptar",

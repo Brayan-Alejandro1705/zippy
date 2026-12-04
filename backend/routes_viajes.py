@@ -36,6 +36,7 @@ from rate_limit import limiter
 import imagenes
 from push import notificar_usuario, notificar_usuarios
 import llamadas
+import cupones
 from calculos import distancia_km
 from logs_utils import registrar_log
 
@@ -252,6 +253,7 @@ def _expirar_busquedas(db: Session) -> None:
         v.cancelado_por = "sistema"
         v.motivo_cancelacion = "Ningún conductor lo tomó a tiempo"
         v.fecha_cancelacion = datetime.utcnow()
+        cupones.anular(db, viaje_id=v.id)
         pasajero = db.query(Usuario).filter(Usuario.id == v.pasajero_id).first()
         if pasajero:
             try:
@@ -309,6 +311,14 @@ def _a_dict(v: ViajeMoto, db: Session, para: str) -> dict:
         "fecha_inicio": _iso(v.fecha_inicio),
         "fecha_fin": _iso(v.fecha_fin),
     }
+    # Dic 2026: aventón con cupón
+    if v.cupon_id:
+        zippy = cupones.paga_zippygo(v)
+        datos["cupon"] = {
+            "tope": _f(v.cupon_tope),
+            "paga_zippygo": zippy if v.precio is not None else None,
+            "paga_pasajero": max(0.0, float(v.precio) - zippy) if v.precio is not None else None,
+        }
 
     if para in ("pasajero", "admin") and v.conductor_id:
         c = db.query(Usuario).filter(Usuario.id == v.conductor_id).first()
@@ -470,6 +480,11 @@ async def pedir_viaje(
     if not conductores:
         raise HTTPException(status_code=409, detail=f"No hay conductores de {NOMBRE[tipo]} en línea en este momento. Intenta en unos minutos.")
 
+    # Dic 2026: cupón de aventón gratis (lo paga ZIPPYGO hasta el tope)
+    cupon = None
+    if (datos.get("cupon") or "").strip():
+        cupon = cupones.buscar(db, datos.get("cupon"), "aventon", current_user, bloquear=True)
+
     km = None
     if d_lat is not None and d_lng is not None:
         km = round(distancia_km(o_lat, o_lng, d_lat, d_lng), 2)
@@ -487,8 +502,13 @@ async def pedir_viaje(
         referencia=(datos.get("referencia") or "").strip()[:500] or None,
         telefono=(datos.get("telefono") or current_user.telefono or "").strip()[:30] or None,
         distancia_km=km,
+        cupon_id=cupon.id if cupon else None,
+        cupon_tope=cupon.valor_descuento if cupon else None,
     )
     db.add(viaje)
+    db.flush()
+    if cupon:
+        cupones.reservar(db, cupon, current_user, viaje_id=viaje.id)
     db.commit()
     db.refresh(viaje)
 
@@ -569,6 +589,7 @@ async def cancelar_pasajero(
     v.cancelado_por = "pasajero"
     v.motivo_cancelacion = ((datos or {}).get("motivo") or "").strip()[:200] or None
     v.fecha_cancelacion = datetime.utcnow()
+    cupones.anular(db, viaje_id=v.id)
     db.commit()
 
     if conductor_id:
@@ -774,8 +795,15 @@ async def aceptar(
     db.commit()
 
     placa = f" (placa {p.placa})" if p and p.placa else ""
+    zippy = cupones.paga_zippygo(v)
+    if zippy is not None:
+        resto = max(0, int(precio) - int(zippy))
+        cobro = (f"El viaje cuesta ${int(precio):,}; ZIPPYGO paga ${int(zippy):,} con tu cupón" +
+                 (f" y tú le pagas ${resto:,}." if resto else ". No le pagas nada.")).replace(",", ".")
+    else:
+        cobro = f"El viaje cuesta ${int(precio):,}".replace(",", ".") + ", se lo pagas a él."
     _avisar(db, v.pasajero_id, "viaje_aceptado", f"Tu {NOMBRE[_tipo_de(v.tipo_vehiculo)]} va en camino",
-            f"{current_user.nombre}{placa} va por ti. El viaje cuesta ${int(precio):,}".replace(",", ".") + ", se lo pagas a él.", v)
+            f"{current_user.nombre}{placa} va por ti. {cobro}", v)
     return _a_dict(v, db, "conductor")
 
 
@@ -809,6 +837,10 @@ async def iniciar(viaje_id: UUID, current_user: Usuario = Depends(get_current_us
 @router.post("/{viaje_id}/terminar/", summary="Llegaron al destino")
 async def terminar(viaje_id: UUID, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     v = _avanzar(db, viaje_id, current_user, ("en_viaje",), "terminado", "fecha_fin")
+    # Dic 2026: con cupón, ZIPPYGO le queda debiendo su parte al conductor
+    if v.cupon_id:
+        cupones.marcar_usado_viaje(db, v)
+        db.commit()
     _avisar(db, v.pasajero_id, "viaje_terminado", "Llegaste a tu destino",
             "¿Cómo te fue? Califica a tu conductor.", v)
     return _a_dict(v, db, "conductor")
@@ -835,6 +867,7 @@ async def soltar(
         v.cancelado_por = "conductor"
         v.motivo_cancelacion = "El pasajero no apareció"
         v.fecha_cancelacion = datetime.utcnow()
+        cupones.anular(db, viaje_id=v.id)
         db.commit()
         _avisar(db, v.pasajero_id, "viaje_cancelado", "Viaje cancelado",
                 "El conductor llegó y no te encontró, así que canceló el viaje.", v)

@@ -253,6 +253,12 @@ def init_db():
                 # Dic 2026: aviso tipo llamada en la app nueva de Android
                 "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS push_llamada BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS domicilio_regalo NUMERIC(10,2)",
+                # Dic 2026: cupones de domicilio gratis y aventón gratis
+                "ALTER TABLE cupones_descuentos ADD COLUMN IF NOT EXISTS solo_primer_pedido BOOLEAN DEFAULT FALSE",
+                "ALTER TABLE cupones_descuentos ADD COLUMN IF NOT EXISTS creado_por UUID REFERENCES usuarios(id)",
+                "ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS cupon_id UUID REFERENCES cupones_descuentos(id)",
+                "ALTER TABLE viajes_moto ADD COLUMN IF NOT EXISTS cupon_id UUID REFERENCES cupones_descuentos(id)",
+                "ALTER TABLE viajes_moto ADD COLUMN IF NOT EXISTS cupon_tope NUMERIC(10,2)",
             ):
                 conn.execute(text(sql))
             conn.commit()

@@ -349,6 +349,8 @@ class OrdenCreate(BaseModel):
     longitud_entrega: Optional[float] = None
     # Nov 2026: usar un domicilio gratis ganado con "Invita a un amigo"
     usar_domicilio_gratis: Optional[bool] = False
+    # Dic 2026: código de un cupón de domicilio gratis (ver cupones.py)
+    cupon: Optional[str] = None
 
 class OrdenUpdate(BaseModel):
     estado: Optional[str] = None

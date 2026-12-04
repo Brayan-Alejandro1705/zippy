@@ -130,6 +130,13 @@ def aplicar_domicilio_gratis(db: Session, cliente: Usuario, costo_domicilio) -> 
 
 def devolver_domicilio_gratis(db: Session, orden: Orden) -> None:
     """El pedido se canceló: el domicilio gratis vuelve a la cuenta (una vez)."""
+    # Dic 2026: si el domicilio gratis era de un cupón, se libera el cupón
+    # (no se le regala un domicilio a la cuenta)
+    if getattr(orden, "cupon_id", None):
+        import cupones
+        cupones.anular(db, orden_id=orden.id)
+        orden.domicilio_gratis = False
+        return
     if not orden.domicilio_gratis or not orden.cliente_id:
         return
     cliente = db.query(Usuario).filter(Usuario.id == orden.cliente_id).first()

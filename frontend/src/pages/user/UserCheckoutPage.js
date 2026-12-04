@@ -9,6 +9,7 @@ import { estaAbierto, textoCerrado } from '../../utils/horario';
 import { urlImagen } from '../../utils/media';
 import Icon from '../../components/Icons';
 import SelectorUbicacion from '../../components/SelectorUbicacion';
+import CuponCaja from '../../components/CuponCaja';
 
 const fmt = n => `$${Number(n || 0).toLocaleString('es-CO')}`;
 
@@ -36,6 +37,8 @@ const UserCheckoutPage = () => {
   }, []);
 
   const [pago, setPago]       = useState('efectivo');
+  // Dic 2026: cupón de domicilio gratis (lo paga ZIPPYGO)
+  const [cupon, setCupon] = useState(null);
   // Nov 2026: domicilios gratis ganados con "Invita a un amigo"
   const [gratis, setGratis] = useState(0);
   useEffect(() => {
@@ -159,7 +162,13 @@ const UserCheckoutPage = () => {
   const envioTotal = tiendas.length * envioPorTienda;
   // Un domicilio gratis por compra (en el primer negocio del carrito)
   const descuentoGratis = gratis > 0 && envioPorTienda > 0 ? envioPorTienda : 0;
-  const total      = subtotal + envioTotal - descuentoGratis;
+  // El cupón quita el domicilio de una tienda: la del pedido más grande, que
+  // es la que más fácil cumple el pedido mínimo del cupón
+  const subtotalPorTienda = {};
+  items.forEach(i => { const nid = i.negocioId || i.negocio_id; subtotalPorTienda[nid] = (subtotalPorTienda[nid] || 0) + i.precio * i.qty; });
+  const tiendaCupon = Object.entries(subtotalPorTienda).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const descuentoCupon = cupon && descuentoGratis === 0 && envioPorTienda > 0 ? envioPorTienda : 0;
+  const total      = subtotal + envioTotal - descuentoGratis - descuentoCupon;
   const itemsCerrados = items.filter(i => !estaAbierto(i));
   // Bebidas alcoholicas: el backend es quien decide (tambien mira la categoria
   // del negocio). Si responde que falta la confirmacion, se muestra la casilla.
@@ -213,11 +222,13 @@ const UserCheckoutPage = () => {
       return;
     }
 
-    try {
-      const respuestas = await Promise.all(
-        Object.entries(porNegocio).map(([negocio_id, itemsNegocio], indice) =>
+    // El pedido con el cupón va primero (si es "solo primer pedido", los otros
+    // pedidos de este mismo carrito no deben adelantársele)
+    const entradas = Object.entries(porNegocio).sort(([a], [b]) => (a === tiendaCupon ? -1 : b === tiendaCupon ? 1 : 0));
+    const crearUno = ([negocio_id, itemsNegocio], indice) =>
           ordenesService.crear({
             usar_domicilio_gratis: descuentoGratis > 0 && indice === 0,
+            cupon: descuentoCupon > 0 && indice === 0 ? cupon.codigo : undefined,
             negocio_id,
             items: itemsNegocio.map(i => ({ producto_id: i.id, cantidad: i.qty, adicionales: (i.adicionales || []).map(a => a.id), opciones: i.opcionesElegidas || undefined })),
             metodo_pago: pago,
@@ -226,9 +237,12 @@ const UserCheckoutPage = () => {
             longitud_entrega: dirElegida.lng ?? undefined,
             notas_cliente: nota || undefined,
             confirma_mayor_edad: mayorEdad,
-          })
-        )
-      );
+          });
+
+    try {
+      const primera = await crearUno(entradas[0], 0);
+      const resto = await Promise.all(entradas.slice(1).map((e, i) => crearUno(e, i + 1)));
+      const respuestas = [primera, ...resto];
       clearCart();
       if (respuestas.some(r => r?.data?.requiere_validacion)) {
         addToast('Recibimos tu pedido. Como es tu primer pedido, soporte te va a contactar para confirmarlo.', 'success');
@@ -430,6 +444,19 @@ const UserCheckoutPage = () => {
           </label>
         )}
 
+        {/* Dic 2026: cupón de domicilio gratis */}
+        {!bloqueoZona && (
+          <div className="px-4 pb-3 pt-1 sm:px-5">
+            <CuponCaja
+              tipo="domicilio"
+              subtotal={subtotalPorTienda[tiendaCupon] || subtotal}
+              cupon={cupon}
+              onCambio={setCupon}
+              bloqueo={descuentoGratis > 0 ? 'Este pedido ya tiene domicilio gratis por invitar a un amigo.' : null}
+            />
+          </div>
+        )}
+
         {/* Desglose: productos y domicilio por separado */}
         {!bloqueoZona && (
           <div className="px-4 pb-2.5 pt-1 sm:px-5">
@@ -446,6 +473,11 @@ const UserCheckoutPage = () => {
             {descuentoGratis > 0 && (
               <div className="flex justify-between py-1 text-[13.5px] font-bold text-emerald-600 dark:text-emerald-400">
                 <span className="flex items-center gap-1"><Icon name="regalo" size={15} />Domicilio gratis por invitar</span><span>−{fmt(descuentoGratis)}</span>
+              </div>
+            )}
+            {descuentoCupon > 0 && (
+              <div className="flex justify-between py-1 text-[13.5px] font-bold text-emerald-600 dark:text-emerald-400">
+                <span className="flex items-center gap-1"><Icon name="regalo" size={15} />Domicilio gratis · cupón {cupon.codigo}</span><span>−{fmt(descuentoCupon)}</span>
               </div>
             )}
           </div>

@@ -65,6 +65,7 @@ const NAV = [
   { path: '/conductores',  icon: 'carro',         label: 'Aventón',        permId: 'repartidores'},
   { path: '/transferencias', icon: 'qr',         label: 'Transferencias', permId: null          },
   { path: '/avisos',       icon: 'notificaciones', label: 'Avisos',       permId: null          },
+  { path: '/cupones',      icon: 'regalo',       label: 'Cupones',      permId: null          },
   { path: '/usuarios',     icon: 'usuarios',     label: 'Usuarios',     permId: 'usuarios'    },
   { path: '/roles',        icon: 'roles',        label: 'Roles',        permId: 'roles'       },
   { path: '/logs',         icon: 'logs',         label: 'Logs',         permId: 'logs'        },

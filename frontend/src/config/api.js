@@ -217,6 +217,18 @@ export const usuariosService = {
 };
 
 // Viajes en moto y carro (oct 2026): conductores independientes, ZIPPYGO solo conecta
+// Dic 2026: cupones de domicilio gratis y aventón gratis (los paga ZIPPYGO)
+export const cuponesService = {
+  validar:     (codigo, tipo = 'domicilio', subtotal) => api.post('/cupones/validar', { codigo, tipo, subtotal }),
+  // súper admin
+  lista:       () => api.get('/cupones/admin/'),
+  codigoNuevo: (tipo) => api.get('/cupones/admin/codigo-nuevo', { params: { tipo } }),
+  crear:       (datos) => api.post('/cupones/admin/', datos),
+  cambiar:     (id, activo) => api.put(`/cupones/admin/${id}`, { activo }),
+  deudas:      () => api.get('/cupones/admin/deudas/'),
+  pagar:       (usuarioId) => api.post(`/cupones/admin/deudas/${usuarioId}/pagar`),
+};
+
 export const viajesService = {
   servicio:     () => api.get('/viajes/servicio/'),
   // pasajero

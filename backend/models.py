@@ -407,6 +407,8 @@ class Orden(Base):
     # en 0 para el cliente y aquí se guarda lo que ZIPPYGO le paga al repartidor.
     domicilio_gratis = Column(Boolean, default=False)
     domicilio_regalo = Column(DECIMAL(10, 2))
+    # Dic 2026: el domicilio gratis vino de un cupón (ver cupones.py)
+    cupon_id = Column(UUID(as_uuid=True), ForeignKey("cupones_descuentos.id"))
     # Cuando se le aviso al dueño que el negocio no habia aceptado el pedido.
     # Sirve para avisar una sola vez por pedido (ver vigilante_pedidos.py).
     alerta_sin_confirmar = Column(DateTime)
@@ -765,9 +767,37 @@ class CuponDescuento(Base):
     
     estado = Column(String(50), default="activo")
     fecha_creacion = Column(DateTime, default=datetime.utcnow)
+    # Dic 2026: cupones de ZIPPYGO (ver cupones.py). tipo_descuento es
+    # "domicilio" (domicilio gratis) o "aventon" (aventón gratis hasta
+    # valor_descuento). usos_por_usuario 1 = uno por persona, None = sin límite.
+    solo_primer_pedido = Column(Boolean, default=False)
+    creado_por = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"))
 
     # Relaciones
     negocio = relationship("Negocio", back_populates="cupones")
+
+
+class CuponUso(Base):
+    """Cada vez que un cliente usa un cupón (dic 2026). Sirve para contar
+    cuántos quedan, para no dejar usarlo dos veces y para saber cuánto le
+    debe ZIPPYGO a cada repartidor o conductor."""
+    __tablename__ = "cupones_usos"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cupon_id = Column(UUID(as_uuid=True), ForeignKey("cupones_descuentos.id"), nullable=False, index=True)
+    usuario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False, index=True)
+    orden_id = Column(UUID(as_uuid=True), ForeignKey("ordenes.id"), index=True)
+    viaje_id = Column(UUID(as_uuid=True), ForeignKey("viajes_moto.id"), index=True)
+    # reservado (pedido en curso) | usado (entregado: ZIPPYGO debe pagar) | anulado (cancelado)
+    estado = Column(String(20), default="reservado", nullable=False, index=True)
+    # Lo que ZIPPYGO le paga al repartidor o conductor y a quién
+    valor = Column(DECIMAL(10, 2))
+    beneficiario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), index=True)
+    pagado = Column(Boolean, default=False, nullable=False, index=True)
+    fecha_pago = Column(DateTime)
+    fecha_creacion = Column(DateTime, default=datetime.utcnow, index=True)
+
+    cupon = relationship("CuponDescuento")
 
     def __repr__(self):
         return f"<CuponDescuento {self.codigo}>"
@@ -1005,6 +1035,10 @@ class ViajeMoto(Base):
     # Lo pone el conductor al aceptar; el pasajero se lo paga directo a el
     precio = Column(DECIMAL(10, 2))
     distancia_km = Column(DECIMAL(6, 2))
+    # Dic 2026: aventón con cupón. ZIPPYGO le paga al conductor hasta
+    # cupon_tope; si cobra más, el pasajero paga la diferencia.
+    cupon_id = Column(UUID(as_uuid=True), ForeignKey("cupones_descuentos.id"))
+    cupon_tope = Column(DECIMAL(10, 2))
 
     calificacion = Column(Integer)       # 1 a 5, la pone el pasajero
     cancelado_por = Column(String(20))   # pasajero, conductor, sistema
